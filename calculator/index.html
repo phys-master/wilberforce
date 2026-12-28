@@ -1,0 +1,182 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Настройка маятника Вильберфорса</title><style>
+:root{--font-size-base:16px;--muted:#e5e7eb;--border:#cbd5e1;--viz-series-1:#059669;--viz-series-2:#b45309;--text-secondary:#475569;--background:#fff;--foreground:#111827}
+body{background:#f1f5f9;color:#111827;font:16px/1.5 system-ui,sans-serif;max-width:950px;margin:2rem auto;padding:0 1rem}
+#wf-tuner{padding:1.5rem;background:white;border:1px solid #cbd5e1;border-radius:12px}
+h2,h3{margin:.5rem 0}label{font-size:.9rem}input,select,button{font:inherit;border:1px solid #94a3b8;border-radius:5px;padding:.4rem;background:white;color:#111827}input[type=range]{padding:0;width:100%}button{cursor:pointer}button:disabled{opacity:.5}.viz-row{display:flex;flex-wrap:wrap;gap:.5rem}.text-small{font-size:.9rem}.text-secondary{color:#475569}.tabular-nums{font-variant-numeric:tabular-nums}strong{font-weight:600}.cursor-interaction{cursor:pointer}
+</style></head><body><div id="wf-tuner" lang="ru">
+<style>
+#wf-tuner{--u:var(--font-size-base,14px);display:grid;gap:var(--u);overflow-wrap:anywhere}
+#wf-tuner .wfrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:calc(.75 * var(--u));align-items:end}
+#wf-tuner .wfblock{display:grid;gap:calc(.55 * var(--u));min-width:0}
+#wf-tuner .wfline{display:flex;align-items:center;justify-content:space-between;gap:.5em;flex-wrap:wrap}
+#wf-tuner .wfline strong{font-weight:500}
+#wf-tuner .wfbar{height:10px;background:var(--muted);border-radius:6px;overflow:hidden}
+#wf-tuner .wfbar div{height:100%;border-radius:6px}
+#wf-tuner .wfsep{border-top:1px solid var(--border);padding-top:var(--u)}
+#wf-tuner .wfcol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,142px),1fr));align-items:end;gap:.75em}
+#wf-tuner label,#wf-tuner select,#wf-tuner input{min-width:0;max-width:100%}
+#wf-tuner .wfblock:empty{display:none}
+#wf-tuner [hidden]{display:none}
+</style>
+<h2>Маятник Вильберфорса</h2>
+<div class="wfrow" id="wf-pickers"></div>
+<div id="wf-head" aria-live="polite" class="wfblock tabular-nums"></div>
+<div class="viz-row wfsep" id="wf-nav"></div>
+<div id="wf-form" class="wfblock"></div>
+<div class="wfblock tabular-nums" id="wf-out" aria-live="polite"></div>
+<details class="wfsep"><summary class="cursor-interaction">Что проверить на установке</summary>
+<div class="wfblock text-small" style="margin-top:1em">
+<div>1 · Осевую жёсткость проверьте по разности удлинений под двумя нагрузками. Сохраняйте одинаковое закрепление и режим вращения.</div>
+<div>2 · Для кручения измените момент инерции на известную величину при той же массе. Замерьте оба периода вращения вдали от совпадения частот. Используйте раздел «Пружина».</div>
+<div>3 · Проверьте массу с крепежом и момент инерции в САПР. При постоянной массе перенос материала к оси сокращает Tφ. После изменения массы повторите оба замера.</div>
+<div>4 · Снимите по 10–20 циклов несколько раз при малой амплитуде. Вблизи настройки снимайте высоту и угол одновременно. При вертикальном пуске ищите рост вращения при спаде вертикальной амплитуды и обратный обмен.</div>
+<div>5 · Модель сравнивает периоды без связи и затухания. Реальные нормальные частоты могут расщепляться. Без измерения связи и потерь нельзя предсказать глубину и время обмена. Разность частот в расчёте не даёт период биений.</div>
+</div></details>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('wf-tuner'), el=id=>root.querySelector('#wf-'+id);
+const defaults={ref:0,design:1,page:0,manual:0,k:25,c:'',s:0,j:0,turn:100,dm:'',dx:'',di:'',p2:'',
+ aM:50.7,aD:100,aI:'',az:0,azT:.474,azt:'',azn:'',ap:0,apT:1.92,apt:'',apn:'',
+ bM:50.7,bD:100,bI:'',bR:58.08,bL:200,bz:1,bzT:'',bzt:9.68,bzn:14,bp:0,bpT:3.64,bpt:'',bpn:'',
+ m:1,d:100,g:49.7,h:20,r:0,l:200,extra:0,ej:0,
+ pm:6.42,pd:50,pt:2,ph:7.8,pl:28,bm:34.83,bo:'',bi:'',br:0,pi:'',pe:0,pj:0,
+ dist:30,amp:3,spot:'',off:'',noise:'',aerrZ:'',aerrP:'',berrZ:'',berrP:''};
+let x={...defaults},result={},base=4*Math.PI**2;
+const fmt=(v,n=3)=>Number.isFinite(v)?v!==0&&Math.abs(v)<.5*10**-n?v.toExponential(2).replace('.',','):v.toLocaleString('ru-RU',{maximumFractionDigits:n,minimumFractionDigits:n}):'—';
+const num=id=>x[id]===''?NaN:Number(x[id]),sg=(v,n=2)=>(v>0?'+':'')+fmt(v,n);
+const row=(a,b)=>'<div class="wfline"><span>'+a+'</span><strong>'+b+'</strong></div>',hint=t=>'<div class="text-small text-muted">'+t+'</div>',bad=t=>'<div role="alert" class="text-destructive">'+t+'</div>';
+const col=(...a)=>'<div class="wfcol">'+a.join('')+'</div>';
+const input=(id,t)=>'<label class="form-label">'+t+'<input class="form-control" type="number" inputmode="decimal" min="0" step="any" data-id="'+id+'" placeholder="Нет данных" value="'+x[id]+'"></label>';
+const sel=(id,t,opts)=>'<label class="form-label">'+t+'<select class="form-select" data-id="'+id+'">'+opts.map((v,i)=>'<option value="'+i+'" '+(x[id]==i?'selected':'')+'>'+v+'</option>').join('')+'</select></label>';
+const slider=(id,t,min,max,step,u)=>'<label class="form-label">'+t+' · <span id="wf-v'+id+'"></span> '+u+'<input class="form-range" type="range" min="'+min+'" max="'+max+'" step="'+step+'" data-id="'+id+'" value="'+x[id]+'"></label>';
+const action=(id,t)=>'<button type="button" class="btn" data-act="'+id+'">'+t+'</button>';
+const unit='10⁻⁶ кг·м²',pages=['Конструкция','Замеры','Пружина','Витки','ИК-датчик'];
+function form(){
+ const a=x.ref?'b':'a',i=input;
+ el('pickers').innerHTML=sel('ref','База калибровки',['Без стержня','Со стержнем'])+sel('design','Расчётная конструкция',['Сама базовая сборка','Отражатель и груз','PLA и 3 подшипника']);
+ el('nav').innerHTML=pages.map((t,n)=>'<button type="button" class="btn" data-page="'+n+'" aria-pressed="'+(x.page===n)+'">'+t+'</button>').join('');
+ const measure=(key,title)=>col(sel(key,title,['Период, с','Время и циклы']),...(x[key]?[i(key+'t','Время, с'),i(key+'n','Полных циклов')]:[i(key+'T','Период, с')]));
+ let f='';
+ if(x.page===0){
+ if(x.design===0) f=hint('Геометрия и периоды этой сборки меняются в разделе «Замеры».')+'<div class="viz-row">'+action('copy','Взять за основу для переделки')+'</div>';
+ if(x.design===1) f=col(i('m','Отражатель, г'),i('d','Ø отражателя, мм'),i('g','Груз на оси, г'),i('h','Ø груза, мм'))+
+ slider('h','Подбор Ø при неизменной массе',.1,Math.max(100,Math.ceil(num('h')||0)),.01,'мм')+
+ '<div class="viz-row">'+action('fit','Подобрать Ø груза')+action('remove','Перенести массу стержня в груз')+'</div>'+
+ col(i('r','Стержень, г'),i('l','Длина, мм'),i('extra','Доп. крепёж, г'),i('ej','I крепежа, '+unit))+
+ hint('Сплошные соосные диски и тонкий поперечный стержень с центром на оси. При изменении Ø груза сохраняйте массу за счёт высоты или материала.');
+ if(x.design===2) f=hint('Пробная деталь. Масса печати задана по слайсеру, распределение по объёмам диска и выступающей оси условное.')+
+ col(i('pm','PLA, г'),i('pd','Ø диска, мм'),i('pt','Толщина, мм'),i('ph','Ø оси, мм'),i('pl','Выступ оси, мм'))+
+ col(i('bm','3 подшипника, г'),i('bo','Внешний Ø, мм'),i('bi','Внутренний Ø, мм'),i('br','Смещение центров, мм'))+
+ i('pi','Или суммарный I подшипников, '+unit)+col(i('pe','Крепёж, г'),i('pj','I крепежа, '+unit))+
+ hint('Одинаковые кольца, жёстко вращающиеся с диском. При проскальзывании нужен эффективный I. Ручное значение включает смещение.');
+ }
+ if(x.page===1) f=hint(x.ref?'Исходно по подсчёту пользователя 14 циклов за 9,68 с. Tφ ≈ 3,64 с по видео из другого чата, без независимой проверки.':'Исходно по видео из другого чата Tz ≈ 0,474 с и Tφ ≈ 1,92 с. Независимой проверки нет.')+
+ measure(a+'z','Вертикаль Tz')+measure(a+'p','Кручение Tφ')+
+ col(i(a+'M','Шайба с креплением, г'),i(a+'D','Наружный Ø, мм'),...(x.ref?[i('bR','Стержень, г'),i('bL','Длина, мм')]:[]))+
+ i(a+'I','Необязательно · I всей базовой нагрузки из САПР, '+unit)+hint('По умолчанию шайба считается однородным диском. Встроенное крепление уже входит в массу. Стержень однородный, тонкий и центрированный.')+
+ col(i(a+'errZ','Оценка ±Tz, с'),i(a+'errP','Оценка ±Tφ, с'))+hint('Границы ошибки одного периода выбранной базы. Не учитывают неопределённость геометрии.');
+ if(x.page===2) f=sel('manual','Источник жёсткостей для полной пружины',['По замерам выбранной базы','Задать обе вручную'])+
+ col(i('k',x.manual?'k, Н/м':'Номинал для сравнения, Н/м'),...(x.manual?[i('c','κ, мН·м/рад')]:[]))+
+ hint('Набор, Н/м · 2,5 / 5 / 10 / 15 / 25. Намотка 84 мм, Ø17 мм. Паспортное соответствие 25 Н/м требует проверки. Из k нельзя вывести κ.')+
+ col(i('s','Эфф. масса пружины, г'),i('j','Эфф. I пружины, '+unit))+
+ hint('Нули означают пренебрежение вкладом. При линейном ходе вдоль равномерной пружины с неподвижным верхом ориентир — треть массы и треть осевого I активной части.')+
+ '<h3>Независимая проверка</h3>'+col(i('dm','Прибавка массы, г'),i('dx','Удлинение, мм'),i('di','Прибавка I, '+unit),i('p2','Новый Tφ, с'))+hint('Для проверки κ меняется только I относительно выбранной базы. Значения ниже не подменяют введённые жёсткости.');
+ if(x.page===3) f=slider('turn','Рабочие витки от исходного числа',10,100,1,'%')+
+ hint('100 % — полная пружина. Идеальная равномерная намотка, обе жёсткости растут обратно доле витков. Вклад пружины в массу и I принят пропорциональным этой доле. Зажим и нерабочие концы могут изменить результат.')+
+ hint('84 мм — длина ненагруженной намотки. Для выбора зажима нужны число активных витков и повторные замеры обоих периодов. Точного отступа по длине нет.');
+ if(x.page===4) f='<h3>Sharp GP2Y0A21YK0F · 10–80 см</h3>'+hint('Начальные расстояние и амплитуда — пример. Введите фактический ход от равновесия в одну сторону.')+
+ col(i('dist','До поверхности, см'),i('amp','Амплитуда, см'),i('spot','Макс. Ø пятна, мм'),i('off','Макс. смещение, мм'),i('noise','Размах шума, мм'))+
+ hint('Проверьте матовую белую нижнюю сторону на обоих концах хода и при вращении. Измерьте пятно и уход его центра, откалибруйте напряжение по линейке. Шум укажите в пересчёте на расстояние.');
+ el('form').innerHTML=f; calc();
+}
+function calc(){
+ const a=x.ref?'b':'a',n=num,positive=(...v)=>v.every(t=>Number.isFinite(t)&&t>0),ok=(...v)=>v.every(t=>Number.isFinite(t)&&t>=0);
+ const period=id=>x[id]?Number.isInteger(n(id+'n'))&&positive(n(id+'n'),n(id+'t'))?n(id+'t')/n(id+'n'):NaN:n(id+'T');
+ const z=period(a+'z'),p=period(a+'p'),u=n('turn')/100,s=n('s'),j=n('j'),disk=(m,d)=>m*d*d/8000,rod=(m,l)=>m*l*l/12000;
+ const M=n(a+'M')+(x.ref?n('bR'):0),D=n(a+'D'),I=x[a+'I']!==''?n(a+'I'):disk(n(a+'M'),D)+(x.ref?rod(n('bR'),n('bL')):0);
+ const good=positive(n(a+'M'),D,I)&&(!x.ref||positive(n('bR'),n('bL')));
+ let k=x.manual?n('k'):good&&positive(z)?base*(M+s)/1000/z**2:NaN,c=x.manual?n('c'):good&&positive(p)?base*(I+j)/1000/p**2:NaN;
+ let m=M,d=D,i=I,fixed=0,valid=good,missing='',tail='',add=0;
+ if(x.design===1){
+ m=n('m')+n('g')+n('r')+n('extra');d=n('d');fixed=disk(n('m'),d)+rod(n('r'),n('l'))+n('ej');i=fixed+disk(n('g'),n('h'));
+ valid=positive(n('m'),d,n('h'))&&ok(n('g'))&&ok(n('r'),n('l'),n('extra'),n('ej'))&&(!n('r')||n('l')>0);
+ }else if(x.design===2){
+ d=n('pd');m=n('pm')+n('bm')+n('pe');let v=d*d*n('pt'),w=n('ph')**2*n('pl'),b=n('bo'),e=n('bi');
+ fixed=n('pm')*(v*d*d+w*n('ph')**2)/(v+w)/8000+n('pj');
+ let rings=x.pi!==''?n('pi'):b>e&&ok(e,n('br'))?n('bm')*((b*b+e*e)/8+n('br')**2)/1000:NaN;
+ valid=positive(d,n('pt'),n('ph'),n('pl'),n('pm'),n('bm'))&&ok(n('pe'),n('pj'));i=fixed+rings;
+ if(!positive(rings)){missing='Нужны диаметры колец и смещение либо суммарный I подшипников.';i=NaN}
+ }
+ if(!valid)missing='Проверьте массы, размеры и инерцию в разделе «'+(x.design?'Конструкция':'Замеры')+'».';
+ if(!ok(s,j)||!positive(k,c,u)||(!x.manual&&!good))missing=x.manual?'Задайте положительные k и κ и проверьте вклад пружины.':'Проверьте базовые замеры, геометрию и эффективные параметры пружины.';
+ if(!ok(s,j)){k=c=NaN}
+ let Z=valid&&positive(k)?Math.sqrt(base*(m+s*u)*u/1000/k):NaN,P=valid&&positive(c,i)?Math.sqrt(base*(i+j*u)*u/1000/c):NaN;
+ let goal=positive(Z,c)?(m+s*u)*c/k-j*u:NaN,delta=100*(P/Z-1),fit=x.design===1&&n('g')>0&&goal>fixed?Math.sqrt(8000*(goal-fixed)/n('g')):NaN;
+ result={Z,P,goal,fit};
+ const bar=(title,t,color)=>row(title,fmt(t)+' с')+'<div class="wfbar" aria-hidden="true"><div style="background:var(--viz-series-'+color+');width:'+(positive(t)?100*t/Math.max(Z||0,P||0):0)+'%"></div></div>';
+ let head=hint((x.manual?'Ручные жёсткости':'По выбранным замерам')+' · '+fmt(u*100,0)+' % витков · '+(valid?fmt(m,2):'—')+' г · '+(s===0&&j===0?'без инерции пружины':'с поправкой на пружину'))+bar('Вертикаль Tz',Z,1)+bar('Кручение Tφ',P,2);
+ if(positive(Z,P))head+=row('Расстройка (Tφ − Tz) / Tz',sg(delta)+' %  ·  '+sg((P-Z)*1000,1)+' мс')+hint('Разность частот по модулю '+fmt(Math.abs(1/P-1/Z))+' Гц · сравнение без связи');
+ head+=row('I нагрузки → цель, '+unit,(valid?fmt(i):'—')+' → '+fmt(goal));
+ if(missing)head+=bad(missing);
+ if(goal<=0)head+=bad('Вклад пружины исчерпал весь целевой I. При такой массе решение недостижимо.');
+ else if(positive(Z,P))head+=Math.abs(delta)<.005?'Совпадение в пределах округления. Проверьте обмен энергией.':(i>goal?'Перенести массу ближе к оси':'Перенести массу дальше от оси')+' · ΔI '+sg(goal-i,3)+' × '+unit;
+ if(x.design===1&&valid&&positive(goal))head+=n('g')===0?hint('Для подбора диаметра перенесите часть массы отражателя в осевой груз.'):positive(fit)?hint('При той же массе нужен Ø груза '+fmt(fit,2)+' мм'+(fit>d?' · шире отражателя':'')):bad('Даже без инерции груза цель недостижима. Облегчите отражатель или укоротите стержень с переносом массы к оси.');
+ if(!x.manual&&positive(k,n('k')))head+=hint('По базе k ≈ '+fmt(k,2)+' Н/м · номинал '+fmt(n('k'),2)+' Н/м'+(n('k')>k+1e-8?' · для номинала нужна доп. масса сверх базы '+fmt(1000*n('k')*z*z/base-M,1)+' г, включая вклад пружины':''));
+ if(!x.manual&&positive(n(a+'errZ'),n(a+'errP'))&&z>n(a+'errZ')&&p>n(a+'errP')&&positive(P,Z))head+=hint('По границам ошибок периодов расстройка от '+sg(100*(P/Z*(1-n(a+'errP')/p)/(1+n(a+'errZ')/z)-1))+' до '+sg(100*(P/Z*(1+n(a+'errP')/p)/(1-n(a+'errZ')/z)-1))+' %');
+ else if(!x.manual)head+=hint('Погрешности не заданы или некорректны. Исходные видеооценки независимо не проверены.');
+ el('head').innerHTML=head;
+ if(x.page===0){
+ if(x.design===1)tail=row('I отражателя / груза / стержня, '+unit,valid?[disk(n('m'),d),disk(n('g'),n('h')),rod(n('r'),n('l'))].map(v=>fmt(v)).join(' / '):'—');
+ if(x.design===2&&valid)tail=row('I печати с крепежом, '+unit,fmt(fixed))+row('Требуемый I подшипников, '+unit,goal<=fixed?'Недостижимо':fmt(goal-fixed));
+ if(x.design===1&&valid&&n('r')>0&&positive(goal)) {
+ let available=goal-fixed+rod(n('r'),n('l'))-disk(n('g'),n('h'));
+ tail+=row('Длина стержня при той же массе',available>0?fmt(Math.sqrt(12000*available/n('r')),1)+' мм':'Недостижимо даже при нулевой длине');
+ }
+ if(positive(goal)&&valid)tail+=row('Эквивалентный сплошной диск той же массы','Ø '+fmt(Math.sqrt(8000*goal/m),2)+' мм');
+ }
+ if(x.page===1)tail=row('База · масса / I, '+unit,good?fmt(M,2)+' г / '+fmt(I):'—')+row('База · Tz / Tφ',positive(z,p)?fmt(z)+' / '+fmt(p)+' с':'Проверьте ввод')+hint('Смена базы не меняет проект. Для просмотра самой базы выберите «Сама базовая сборка».');
+ if(x.page===1&&good&&positive(z,p)&&ok(s,j))tail+=row('По базе · k и κ',fmt(base*(M+s)/1000/z**2,2)+' Н/м · '+fmt(base*(I+j)/1000/p**2,4)+' мН·м/рад');
+ if(x.page===2||x.page===3){
+ tail=row('Рабочая k, Н/м',k>0?fmt(k/u):'—')+row('Рабочая κ, мН·м/рад',c>0?fmt(c/u,4):'—');
+ if(x.page===2)tail+=row('По удлинению · k, Н/м',positive(n('dm'),n('dx'))?fmt(9.80665*n('dm')/n('dx')):'Нужны Δm и Δx')+row('По двум замерам · κ, мН·м/рад',positive(p,n('di'))&&n('p2')>p?fmt(base*n('di')/1000/(n('p2')**2-p*p),4):'Нужны ΔI > 0 и новый Tφ > базового');
+ else tail+=row('Tφ / Tz · полная → укороченная',positive(Z,P)?fmt(Math.sqrt((i+j)*k/(m+s)/c))+' → '+fmt(P/Z):'—')+hint('Без инерции пружины оба периода умножаются на '+fmt(Math.sqrt(u))+'. Подвес за виток сам по себе совпадения не обеспечивает.');
+ }
+ if(x.page===4){
+ let a=n('amp'),dist=n('dist'),margin=(d-n('spot'))/2-n('off');
+ tail=positive(dist)&&ok(a)?row('Расстояние до мишени',fmt(dist-a,1)+' – '+fmt(dist+a,1)+' см')+(dist-a<10||dist+a>80?bad('Часть хода за пределами диапазона.'):hint('Ход в номинальном диапазоне.'))+row('Размах / шум',positive(n('noise'))?fmt(20*a/n('noise'),1)+' ×':fmt(20*a,1)+' мм · шум неизвестен'):bad('Проверьте зазор и амплитуду.');
+ if(ok(a)&&positive(n('noise'))&&20*a<=n('noise'))tail+=bad('Размах не превышает шум. Проверьте сигнал при большем ходе в пределах диапазона.');tail+=row('Отражатель','Ø '+fmt(d,1)+' мм')+(positive(n('spot'),d)&&ok(n('off'))?row('Запас до края',sg(margin,1)+' мм')+(margin<=0?bad('Нет запаса для полного покрытия пятна.'):''):hint('Покрытие неизвестно без размера пятна и смещения.'))+hint('Амплитуда задана, из периодов она не следует. Оценка для плоской сплошной мишени без наклона. Датчик высоты не измеряет угол.');
+ }
+ el('out').innerHTML=tail;
+ for(let id of ['turn','h'])if(el('v'+id))el('v'+id).textContent=fmt(n(id),id==='turn'?0:2);
+ const btn=root.querySelector('[data-act="fit"]');if(btn)btn.disabled=!positive(fit)||fit<.01;
+}
+function save(){window.openai?.setWidgetState?.({modelContent:{base:x.ref,project:x.design,Tz:result.Z,Tphi:result.P},privateContent:{wf:x}})?.catch(()=>{})}
+function restore(state){
+ const data=state?.privateContent?.wf;
+ if(data)for(const key of Object.keys(defaults))if(Number.isFinite(data[key])||data[key]==='')x[key]=data[key];
+ form()
+}
+root.addEventListener('input',e=>{
+ let t=e.target,key=t.dataset.id;if(!key||t.tagName==='SELECT')return;
+ x[key]=t.value===''?'':Number(t.value);
+ root.querySelectorAll('[data-id="'+key+'"]').forEach(o=>{if(o!==t&&o.valueAsNumber!==x[key]){if(o.type==='range'&&x[key]>Number(o.max))o.max=x[key];o.value=x[key]}});
+ calc();save()
+});
+root.addEventListener('change',e=>{if(e.target.tagName==='SELECT'){x[e.target.dataset.id]=+e.target.value;form();save()}});
+root.addEventListener('click',e=>{
+ let t=e.target.closest('button');if(!t)return;
+ let a=t.dataset.act;
+ if(t.dataset.page!==undefined)x.page=Number(t.dataset.page);
+ else if(a==='fit')x.h=+result.fit.toFixed(4);
+ else if(a==='remove'){if(num('r')>0&&num('g')>=0)x.g=+(num('r')+num('g')).toFixed(6);x.r=0;}
+ else if(a==='copy'){let b=x.ref?'b':'a';Object.assign(x,{design:1,m:x[b+'M'],d:x[b+'D'],g:0,h:20,r:x.ref?x.bR:0,l:x.bL,extra:0,ej:0})}
+ else return;
+ form();save()
+});
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)});
+restore(window.openai?.widgetState)
+})();
+</script>
+
+</body></html>
